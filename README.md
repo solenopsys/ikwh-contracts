@@ -1,62 +1,11 @@
-# iKWH Contracts
+# pKWH
 
-Solidity contracts for selling iKWH for USDC on Polygon. A single `iKWH` token is shared by independent `StagedSale` contracts, each with its own funding cap and price range.
+`pKWH` is a transferable Polygon ERC-20 token with controlled issuance and migration. Transfers and approvals follow standard ERC-20 behavior in every phase. The owner registers an issuer with `registerSale(issuer, allowance)`. An issuer can be a service wallet or a contract. The allowance is denominated in the token's 18-decimal units. The owner can revoke an issuer and its remaining allowance with `revokeIssuer`.
 
-## Contracts
+The issuer calls `mint(orderId, recipient, amount)` after independently verifying payment. The nonzero bytes32 order ID is recorded permanently and cannot be used again, even by another issuer. The contract does not check payments, compute prices, maintain sale stages, or protect against a compromised authorized issuer issuing within its allowance.
 
-- **`iKWH`** — a non-transferable token minted by registered sale contracts. Its owner controls sale registration and the transition to migration.
-- **`StagedSale`** — a sale stage that accepts six-decimal USDC, distributes referral rewards and mints iKWH to the buyer.
+The owner can finalize issuance and subsequently open migration. Holders then burn their own tokens with `burnForMigration`, supplying the destination.
 
-## Sale mechanics
+The deployment script creates a standalone contract. Enabling transfers for an existing deployment requires a new token address and, if there are outstanding balances, a plan to carry them over.
 
-The token owner must register each sale with a fixed minting allowance before it can sell tokens. `maxTokens()` provides the maximum allowance required by a stage:
-
-```text
-floor(cap * 1e18 / startPrice)
-```
-
-This is the number of token units minted if the entire cap is purchased at the starting price. A sale address can only be registered once. Unused allowance cannot be used after the stage reaches its cap.
-
-The price in USDC per iKWH is calculated before each purchase:
-
-```text
-startPrice + floor((endPrice - startPrice) * totalRaised / cap)
-```
-
-The entire purchase uses that price; the next purchase uses the updated price. Setting equal start and end prices produces a fixed-price sale. `quote(usdcAmount)` returns the token amount for a purchase.
-
-To buy, the buyer approves the sale contract to spend USDC and calls `buy(usdcAmount, minTokensOut, referrer)`. The minimum output protects against price changes. The referrer must be a nonzero address different from the buyer. The referrer receives 10% of the payment, rounded down to the smallest USDC unit; the treasury receives the remainder. The full payment counts towards the cap.
-
-A stage ends when it reaches its cap or its admin calls `close()`. Closing is irreversible. There is no time limit, and multiple stages may be active concurrently.
-
-## Token and migration
-
-The token has no global supply cap. Its immutable owner can register sale contracts and assign minting allowances; protect this key, preferably with a multisignature wallet. Token transfers and approvals are disabled.
-
-The owner calls `finalizeSale()` to permanently stop minting, then `openMigration()` to enable migration. Holders can then call `burnForMigration(amount, destination)`. The destination's length is checked, but its format is not validated. Processing `MigrationBurn` events on the destination system is separate and must account for finality and prevent duplicate credits.
-
-## Development
-
-Requires [Bun](https://bun.sh/) and [Foundry](https://getfoundry.sh/).
-
-```sh
-bun install
-bun run build
-bun run test
-bun run typecheck
-```
-
-Run `bun run test:fuzz` for extended fuzz testing.
-
-## Deployment
-
-1. Copy `.env.example` to `.env` and configure the RPC URL, deployer private key and `OWNER_ADDRESS`. Test on Polygon Amoy first.
-2. Deploy the token once with `bun run deploy:token:amoy`.
-3. Set the token, USDC and treasury addresses in `stage.json`, along with `capUsdc`, `startPrice` and `endPrice`. Amounts and prices are decimal strings with up to six decimal places. Use a six-decimal test USDC on Amoy.
-4. Deploy the stage with `bun run deploy:stage:amoy`. For Polygon mainnet, use `deploy:token:polygon` and `deploy:stage:polygon` instead.
-
-Deployment records are written to `deployments/`, including the deployment block and stage registration data. If the deployer is the token owner, the script registers the stage automatically. Otherwise, the owner must call `registerSale` with the sale address and allowance from the record; purchases cannot succeed until registration. To deploy another stage, update `stage.json` and run the stage deployment again with the same token address.
-
-## Security
-
-The contracts have not undergone an independent audit. Deploying new code does not update contracts already deployed. Do not transfer funds directly to the sale contract: it has no function to recover accidentally sent assets.
+Build and test with `bun install`, `forge build`, and `forge test`. Deployment uses `DEPLOYER_PRIVATE_KEY`, `OWNER_ADDRESS`, and `POLYGON_RPC_URL` or `POLYGON_AMOY_RPC_URL`, followed by `bun run deploy:token:polygon` or `bun run deploy:token:amoy`. The existing iKWH deployment is a separate token and is unaffected.

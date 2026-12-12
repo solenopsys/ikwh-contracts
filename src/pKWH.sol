@@ -3,9 +3,9 @@ pragma solidity 0.8.37;
 
 import {ERC20} from "@openzeppelin/contracts/token/ERC20/ERC20.sol";
 
-/// @notice Non-transferable Polygon-side token. Only registered sales can mint.
-///         Holders can destroy iKWH only through burnForMigration after migration opens.
-contract iKWH is ERC20 {
+/// @notice Transferable Polygon ERC-20. Only registered issuers can mint.
+///         Holders can destroy pKWH only through burnForMigration after migration opens.
+contract pKWH is ERC20 {
     enum Phase {
         Sale,
         Locked,
@@ -18,6 +18,7 @@ contract iKWH is ERC20 {
 
     mapping(address => uint256) public mintAllowance;
     mapping(address => bool) public registeredSale;
+    mapping(bytes32 => bool) public issuedOrders;
     Phase public phase;
     uint256 public burnCount;
     uint256 public totalBurned;
@@ -33,14 +34,17 @@ contract iKWH is ERC20 {
     error ZeroAddress();
     error ZeroAmount();
     error InvalidDestination();
-    error TransfersDisabled();
+    error OrderAlreadyIssued();
+    error InvalidOrder();
 
     event SaleRegistered(address indexed sale, uint256 allowance);
+    event TokensIssued(bytes32 indexed orderId, address indexed recipient, uint256 amount);
+    event IssuerRevoked(address indexed issuer);
     event SaleFinalized();
     event MigrationOpened();
     event MigrationBurn(uint256 indexed id, address indexed holder, uint256 amount, bytes destination);
 
-    constructor(address owner_) ERC20("iKWH", "iKWH") {
+    constructor(address owner_) ERC20("pKWH", "pKWH") {
         if (owner_ == address(0)) revert ZeroAddress();
 
         owner = owner_;
@@ -51,22 +55,35 @@ contract iKWH is ERC20 {
     function registerSale(address sale, uint256 allowance) external {
         if (msg.sender != owner) revert NotOwner();
         if (phase != Phase.Sale) revert SaleNotActive();
-        if (sale.code.length == 0 || allowance == 0) revert InvalidMinter();
+        if (sale == address(0) || allowance == 0) revert InvalidMinter();
         if (registeredSale[sale]) revert MinterAlreadySet();
         registeredSale[sale] = true;
         mintAllowance[sale] = allowance;
         emit SaleRegistered(sale, allowance);
     }
 
-    function mint(address to, uint256 amount) external {
+    /// @notice Immediately revoke an issuer and its remaining allowance.
+    function revokeIssuer(address issuer) external {
+        if (msg.sender != owner) revert NotOwner();
+        if (!registeredSale[issuer]) revert NotMinter();
+        delete registeredSale[issuer];
+        delete mintAllowance[issuer];
+        emit IssuerRevoked(issuer);
+    }
+
+    function mint(bytes32 orderId, address to, uint256 amount) external {
         if (!registeredSale[msg.sender]) revert NotMinter();
         if (phase != Phase.Sale) revert SaleNotActive();
+        if (orderId == bytes32(0)) revert InvalidOrder();
+        if (issuedOrders[orderId]) revert OrderAlreadyIssued();
         if (to == address(0)) revert ZeroAddress();
         if (amount == 0) revert ZeroAmount();
         if (amount > mintAllowance[msg.sender]) revert AllowanceExceeded();
+        issuedOrders[orderId] = true;
         mintAllowance[msg.sender] -= amount;
 
         _mint(to, amount);
+        emit TokensIssued(orderId, to, amount);
     }
 
     /// @notice Closes the sale forever. Minting stops immediately.
@@ -87,7 +104,7 @@ contract iKWH is ERC20 {
         emit MigrationOpened();
     }
 
-    /// @notice Burns caller's iKWH and records the SKWH destination address.
+    /// @notice Burns caller's pKWH and records the SKWH destination address.
     function burnForMigration(uint256 amount, bytes calldata destination) external {
         if (phase != Phase.Migration) revert MigrationNotOpen();
         if (amount == 0) revert ZeroAmount();
@@ -99,23 +116,5 @@ contract iKWH is ERC20 {
         totalBurned += amount;
         _burn(msg.sender, amount);
         emit MigrationBurn(id, msg.sender, amount, destination);
-    }
-
-    function transfer(address, uint256) public pure override returns (bool) {
-        revert TransfersDisabled();
-    }
-
-    function transferFrom(address, address, uint256) public pure override returns (bool) {
-        revert TransfersDisabled();
-    }
-
-    function approve(address, uint256) public pure override returns (bool) {
-        revert TransfersDisabled();
-    }
-
-    /// @dev Safety net: only mint (from == 0) and burn (to == 0) reach _update.
-    function _update(address from, address to, uint256 value) internal override {
-        if (from != address(0) && to != address(0)) revert TransfersDisabled();
-        super._update(from, to, value);
     }
 }

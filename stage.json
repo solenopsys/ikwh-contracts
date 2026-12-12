@@ -1,8 +1,0 @@
-{
-  "token": "0xe063c4858103BE1043fB1cc44afaF9e10c52Cb1a",
-  "usdc": "0x3c499c542cEF5E3811e1192ce70d8cC03d5c3359",
-  "treasury": "0xa136599caC19da41A235466630ae293B686038a2",
-  "capUsdc": "355000",
-  "startPrice": "0.02",
-  "endPrice": "0.12"
-}

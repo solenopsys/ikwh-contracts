@@ -1,5 +1,5 @@
 {
-  "name": "solenopsys-ikwh-contracts",
+  "name": "solenopsys-pkwh-contracts",
   "private": true,
   "type": "module",
   "scripts": {
@@ -7,11 +7,8 @@
     "test": "forge test -vvv",
     "test:fuzz": "forge test --fuzz-runs 10000",
     "typecheck": "tsc --noEmit --target esnext --module preserve --moduleResolution bundler --types bun script/deploy.ts",
-    "deploy:token:amoy": "forge build && bun script/deploy.ts amoy token",
-    "deploy:stage:amoy": "forge build && bun script/deploy.ts amoy stage",
-    "deploy:token:polygon": "forge build && bun script/deploy.ts polygon token",
-    "deploy:stage:polygon": "forge build && bun script/deploy.ts polygon stage",
-    "test:deploy": "bun test script/deploy-config.test.ts"
+    "deploy:token:amoy": "forge build && bun script/deploy.ts amoy",
+    "deploy:token:polygon": "forge build && bun script/deploy.ts polygon"
   },
   "dependencies": {
     "@openzeppelin/contracts": "5.6.1",

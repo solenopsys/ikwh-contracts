@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: MIT
 pragma solidity 0.8.37;
 
-import {iKWH} from "../src/iKWH.sol";
+import {pKWH} from "../src/pKWH.sol";
 import {Vm, MockMinter} from "./Common.sol";
 
-contract iKWHTest {
+contract pKWHTest {
     Vm private constant vm = Vm(address(uint160(uint256(keccak256("hevm cheat code")))));
 
     uint256 private constant SALE_ALLOWANCE = 1_000_000e18;
@@ -12,17 +12,17 @@ contract iKWHTest {
     address private constant ALICE = address(0xA1);
     address private constant BOB = address(0xB2);
 
-    iKWH private token;
+    pKWH private token;
     MockMinter private minter;
 
     function setUp() public {
-        token = new iKWH(OWNER);
+        token = new pKWH(OWNER);
         minter = new MockMinter();
     }
 
     function testInitialState() public view {
         require(token.owner() == OWNER, "owner");
-        require(token.phase() == iKWH.Phase.Sale, "phase");
+        require(token.phase() == pKWH.Phase.Sale, "phase");
         require(token.burnCount() == 0, "burn count");
         require(token.totalBurned() == 0, "total burned");
         require(token.MAX_DESTINATION_LENGTH() == 256, "destination limit");
@@ -30,15 +30,15 @@ contract iKWHTest {
 
     function testRegisterSaleOnlyOwnerAndOnlyOnce() public {
         vm.prank(ALICE);
-        vm.expectRevert(iKWH.NotOwner.selector);
+        vm.expectRevert(pKWH.NotOwner.selector);
         token.registerSale(address(minter), SALE_ALLOWANCE);
         vm.prank(OWNER);
-        vm.expectRevert(iKWH.InvalidMinter.selector);
-        token.registerSale(ALICE, 1);
+        vm.expectRevert(pKWH.InvalidMinter.selector);
+        token.registerSale(address(0), 1);
         vm.prank(OWNER);
         token.registerSale(address(minter), SALE_ALLOWANCE);
         vm.prank(OWNER);
-        vm.expectRevert(iKWH.MinterAlreadySet.selector);
+        vm.expectRevert(pKWH.MinterAlreadySet.selector);
         token.registerSale(address(minter), 1);
     }
 
@@ -46,98 +46,121 @@ contract iKWHTest {
         _wireMinter();
 
         vm.prank(ALICE);
-        vm.expectRevert(iKWH.NotMinter.selector);
-        token.mint(ALICE, 1);
+        vm.expectRevert(pKWH.NotMinter.selector);
+        token.mint(bytes32(uint256(1)), ALICE, 1);
 
         vm.prank(OWNER);
-        vm.expectRevert(iKWH.NotMinter.selector);
-        token.mint(OWNER, 1);
+        vm.expectRevert(pKWH.NotMinter.selector);
+        token.mint(bytes32(uint256(1)), OWNER, 1);
 
         vm.prank(address(minter));
-        token.mint(ALICE, 100e18);
+        token.mint(bytes32(uint256(1)), ALICE, 100e18);
         require(token.balanceOf(ALICE) == 100e18, "mint failed");
 
         vm.prank(OWNER);
         token.finalizeSale();
 
         vm.prank(address(minter));
-        vm.expectRevert(iKWH.SaleNotActive.selector);
-        token.mint(ALICE, 1);
+        vm.expectRevert(pKWH.SaleNotActive.selector);
+        token.mint(bytes32(uint256(1)), ALICE, 1);
     }
 
     function testMintValidation() public {
         _wireMinter();
 
         vm.prank(address(minter));
-        vm.expectRevert(iKWH.ZeroAmount.selector);
-        token.mint(ALICE, 0);
+        vm.expectRevert(pKWH.ZeroAmount.selector);
+        token.mint(bytes32(uint256(1)), ALICE, 0);
 
         vm.prank(address(minter));
-        vm.expectRevert(iKWH.ZeroAddress.selector);
-        token.mint(address(0), 1);
+        vm.expectRevert(pKWH.ZeroAddress.selector);
+        token.mint(bytes32(uint256(1)), address(0), 1);
     }
 
     function testSaleAllowanceCannotBeExceeded() public {
         _wireMinter();
         vm.prank(address(minter));
-        token.mint(ALICE, SALE_ALLOWANCE);
+        token.mint(bytes32(uint256(1)), ALICE, SALE_ALLOWANCE);
         vm.prank(address(minter));
-        vm.expectRevert(iKWH.AllowanceExceeded.selector);
-        token.mint(ALICE, 1);
+        vm.expectRevert(pKWH.AllowanceExceeded.selector);
+        token.mint(bytes32(uint256(2)), ALICE, 1);
+    }
+
+    function testOrderCannotBeIssuedTwice() public {
+        _wireMinter();
+        vm.prank(address(minter));
+        token.mint(bytes32(uint256(1)), ALICE, 10);
+        vm.prank(address(minter));
+        vm.expectRevert(pKWH.OrderAlreadyIssued.selector);
+        token.mint(bytes32(uint256(1)), BOB, 10);
+        require(token.balanceOf(BOB) == 0 && token.mintAllowance(address(minter)) == SALE_ALLOWANCE - 10);
+    }
+
+    function testRevokeIssuer() public {
+        _wireMinter();
+        vm.prank(ALICE);
+        vm.expectRevert(pKWH.NotOwner.selector);
+        token.revokeIssuer(address(minter));
+        vm.prank(OWNER);
+        token.revokeIssuer(address(minter));
+        require(token.mintAllowance(address(minter)) == 0);
+        vm.prank(address(minter));
+        vm.expectRevert(pKWH.NotMinter.selector);
+        token.mint(bytes32(uint256(1)), ALICE, 1);
     }
 
     function testFinalizeSaleIsOwnerOnlyAndOneWay() public {
         vm.prank(ALICE);
-        vm.expectRevert(iKWH.NotOwner.selector);
+        vm.expectRevert(pKWH.NotOwner.selector);
         token.finalizeSale();
 
         vm.prank(OWNER);
         token.finalizeSale();
-        require(token.phase() == iKWH.Phase.Locked, "not locked");
+        require(token.phase() == pKWH.Phase.Locked, "not locked");
 
         vm.prank(OWNER);
-        vm.expectRevert(iKWH.InvalidPhase.selector);
+        vm.expectRevert(pKWH.InvalidPhase.selector);
         token.finalizeSale();
     }
 
     function testOpenMigrationRequiresLockedAndIsOneWay() public {
         vm.prank(OWNER);
-        vm.expectRevert(iKWH.InvalidPhase.selector);
+        vm.expectRevert(pKWH.InvalidPhase.selector);
         token.openMigration();
 
         vm.prank(OWNER);
         token.finalizeSale();
 
         vm.prank(ALICE);
-        vm.expectRevert(iKWH.NotOwner.selector);
+        vm.expectRevert(pKWH.NotOwner.selector);
         token.openMigration();
 
         vm.prank(OWNER);
         token.openMigration();
-        require(token.phase() == iKWH.Phase.Migration, "not migration");
+        require(token.phase() == pKWH.Phase.Migration, "not migration");
 
         vm.prank(OWNER);
-        vm.expectRevert(iKWH.InvalidPhase.selector);
+        vm.expectRevert(pKWH.InvalidPhase.selector);
         token.openMigration();
 
         vm.prank(OWNER);
-        vm.expectRevert(iKWH.InvalidPhase.selector);
+        vm.expectRevert(pKWH.InvalidPhase.selector);
         token.finalizeSale();
     }
 
-    function testTransfersAndApprovalsDisabledInEveryPhase() public {
+    function testTransfersAndApprovalsWorkInEveryPhase() public {
         _wireMinter();
         _mintTo(ALICE, 100e18);
 
-        _assertTransfersDisabled();
+        _assertTransfersAndApprovals();
 
         vm.prank(OWNER);
         token.finalizeSale();
-        _assertTransfersDisabled();
+        _assertTransfersAndApprovals();
 
         vm.prank(OWNER);
         token.openMigration();
-        _assertTransfersDisabled();
+        _assertTransfersAndApprovals();
     }
 
     function testNoPublicBurnFunctions() public {
@@ -153,14 +176,14 @@ contract iKWHTest {
         _mintTo(ALICE, 100e18);
 
         vm.prank(ALICE);
-        vm.expectRevert(iKWH.MigrationNotOpen.selector);
+        vm.expectRevert(pKWH.MigrationNotOpen.selector);
         token.burnForMigration(1, bytes("dest"));
 
         vm.prank(OWNER);
         token.finalizeSale();
 
         vm.prank(ALICE);
-        vm.expectRevert(iKWH.MigrationNotOpen.selector);
+        vm.expectRevert(pKWH.MigrationNotOpen.selector);
         token.burnForMigration(1, bytes("dest"));
     }
 
@@ -170,16 +193,16 @@ contract iKWHTest {
         _openMigration();
 
         vm.prank(ALICE);
-        vm.expectRevert(iKWH.InvalidDestination.selector);
+        vm.expectRevert(pKWH.InvalidDestination.selector);
         token.burnForMigration(1, bytes(""));
 
         bytes memory tooLong = new bytes(257);
         vm.prank(ALICE);
-        vm.expectRevert(iKWH.InvalidDestination.selector);
+        vm.expectRevert(pKWH.InvalidDestination.selector);
         token.burnForMigration(1, tooLong);
 
         vm.prank(ALICE);
-        vm.expectRevert(iKWH.ZeroAmount.selector);
+        vm.expectRevert(pKWH.ZeroAmount.selector);
         token.burnForMigration(0, bytes("dest"));
 
         bytes memory maxLength = new bytes(256);
@@ -254,7 +277,7 @@ contract iKWHTest {
 
     function _mintTo(address to, uint256 amount) private {
         vm.prank(address(minter));
-        token.mint(to, amount);
+        token.mint(bytes32(uint256(1)), to, amount);
     }
 
     function _openMigration() private {
@@ -264,25 +287,31 @@ contract iKWHTest {
         token.openMigration();
     }
 
-    function _assertTransfersDisabled() private {
-        vm.prank(ALICE);
-        vm.expectRevert(iKWH.TransfersDisabled.selector);
-        token.transfer(BOB, 1);
+    function _assertTransfersAndApprovals() private {
+        uint256 aliceBefore = token.balanceOf(ALICE);
+        uint256 bobBefore = token.balanceOf(BOB);
+        uint256 supplyBefore = token.totalSupply();
 
         vm.prank(ALICE);
-        vm.expectRevert(iKWH.TransfersDisabled.selector);
+        require(token.transfer(BOB, 2e18), "transfer");
+
+        vm.prank(ALICE);
+        require(token.approve(BOB, 3e18), "approve");
+        require(token.allowance(ALICE, BOB) == 3e18, "allowance");
+
+        vm.prank(BOB);
+        require(token.transferFrom(ALICE, BOB, 3e18), "transferFrom");
+        require(token.allowance(ALICE, BOB) == 0, "remaining allowance");
+        require(token.balanceOf(ALICE) == aliceBefore - 5e18, "Alice balance");
+        require(token.balanceOf(BOB) == bobBefore + 5e18, "Bob balance");
+        require(token.totalSupply() == supplyBefore, "total supply");
+
+        vm.prank(ALICE);
+        vm.expectRevert(abi.encodeWithSignature("ERC20InvalidReceiver(address)", address(0)));
         token.transfer(address(0), 1);
 
-        vm.prank(ALICE);
-        vm.expectRevert(iKWH.TransfersDisabled.selector);
-        token.transfer(address(0xdEaD), 1);
-
-        vm.prank(ALICE);
-        vm.expectRevert(iKWH.TransfersDisabled.selector);
-        token.approve(BOB, 1);
-
-        vm.prank(ALICE);
-        vm.expectRevert(iKWH.TransfersDisabled.selector);
+        vm.prank(BOB);
+        vm.expectRevert(abi.encodeWithSignature("ERC20InsufficientAllowance(address,uint256,uint256)", BOB, 0, 1));
         token.transferFrom(ALICE, BOB, 1);
     }
 
